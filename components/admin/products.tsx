@@ -10,7 +10,7 @@ import { ImageUploader } from '@/components/admin/image-uploader';
 import { SmartImage } from '@/components/ui/smart-image';
 import { api } from '@/lib/api/client';
 import { ApiError, errorMessage } from '@/lib/api/errors';
-import { adminProductInputSchema, type AdminProduct, type AdminProductInput } from '@/lib/api/schemas';
+import { adminProductInputSchema, type AdminProduct, type AdminProductInput, type CustomPrintOption } from '@/lib/api/schemas';
 import { adminProductToDraft, SIZE_OPTIONS, type AdminProductDraft } from '@/lib/catalog';
 import { money, slugify } from '@/lib/format';
 import { ComboInput } from '@/components/admin/combo-input';
@@ -19,6 +19,7 @@ import { SizeGuideEditor } from '@/components/admin/size-guide-editor';
 import { lowStockSizesOfProduct, planStockSave, type StockMessageMode } from '@/lib/inventory';
 import { blankProductDraft, editorAfterSuccessfulSave, saveSuccessMessage, upsertProduct } from '@/lib/product-editor';
 import { COLOR_SWATCHES, colorToHex, FIT_OPTIONS, MATERIAL_OPTIONS, matchesMerchFilters, MERCH_FILTERS, type MerchFlag } from '@/lib/product-options';
+import { CUSTOM_PRINT_VALUE, normalizePrintValue, PRINT_MAX_LENGTH, printOptionsForCategory, resolvePrintCategoryGroup, validateCustomPrint } from '@/lib/product-print';
 
 const totalStock = (product: AdminProduct) => product.variants.reduce((sum, variant) => sum + variant.stock, 0);
 
@@ -30,6 +31,7 @@ export function AdminProducts() {
   const client = useQueryClient();
   const productsQuery = useQuery({ queryKey: ['admin', 'products'], queryFn: () => api.admin.products.list() });
   const categoriesQuery = useQuery({ queryKey: ['admin', 'categories'], queryFn: () => api.admin.categories.list() });
+  const printOptionsQuery = useQuery({ queryKey: ['admin', 'print-options'], queryFn: () => api.admin.printOptions.list() });
   const contentQuery = useQuery({ queryKey: ['admin', 'content'], queryFn: () => api.admin.content.get() });
   // No fallback threshold: until the store setting has loaded, no low-stock count is computed at all.
   const lowAt = contentQuery.data?.settings.lowStockThreshold;
@@ -44,14 +46,34 @@ export function AdminProducts() {
   const toggleMerch = (flag: MerchFlag) => setMerchFilters(current => (current.includes(flag) ? current.filter(item => item !== flag) : [...current, flag]));
   const [showForm, setShowForm] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [customPrintMode, setCustomPrintMode] = useState(false);
+  const [customPrintName, setCustomPrintName] = useState('');
+  const [customPrintError, setCustomPrintError] = useState('');
   const [formErrors, setFormErrors] = useState<string[]>([]);
   // Bumped on every confirmed save so the form (image uploader progress, combo/number inputs) remounts with no leftover local state.
   const [formNonce, setFormNonce] = useState(0);
   const editorRef = useRef<HTMLElement>(null);
   const selected = products.find(product => product.id === selectedId);
+  const selectedCategory = categories.find(cat => cat.id === draft?.categoryId) ?? null;
+  const printCategoryGroup = resolvePrintCategoryGroup(selectedCategory);
+  const customPrintOptions = useMemo(
+    () => (printOptionsQuery.data?.items ?? []).filter(item => item.categoryGroup === printCategoryGroup).map(item => item.name),
+    [printOptionsQuery.data, printCategoryGroup],
+  );
+  const printOptions = useMemo(
+    () => printOptionsForCategory(selectedCategory, customPrintOptions),
+    [selectedCategory, customPrintOptions],
+  );
 
   useEffect(() => { if (!selectedId && !showForm && products[0]) setSelectedId(products[0].id); }, [products, selectedId, showForm]);
-  useEffect(() => { if (selected && !showForm) setDraft(fromProduct(selected)); }, [selected, showForm]);
+  useEffect(() => {
+    if (selected && !showForm) {
+      setDraft(fromProduct(selected));
+      setCustomPrintMode(false);
+      setCustomPrintName('');
+      setCustomPrintError('');
+    }
+  }, [selected, showForm]);
 
   const refresh = () => Promise.all([client.invalidateQueries({ queryKey: ['admin', 'products'] }), client.invalidateQueries({ queryKey: ['admin', 'dashboard'] })]);
   const saveMutation = useMutation({
@@ -64,6 +86,9 @@ export function AdminProducts() {
       setSelectedId(next.selectedId);
       setShowForm(next.showForm);
       setDraft(next.draft);
+      setCustomPrintMode(false);
+      setCustomPrintName('');
+      setCustomPrintError('');
       setFormErrors(next.errors);
       setFormNonce(value => value + 1);
       notify(saveSuccessMessage(Boolean(variables.id)));
@@ -81,12 +106,37 @@ export function AdminProducts() {
     onSuccess: async () => { await refresh(); setSelectedId(''); setDraft(null); notify('Product removed from the catalogue.'); },
     onError: failure => notify(errorMessage(failure)),
   });
+  const createPrintOptionMutation = useMutation({
+    mutationFn: (input: { categoryGroup: typeof printCategoryGroup; name: string }) => api.admin.printOptions.create(input),
+    onSuccess: async created => {
+      client.setQueryData(['admin', 'print-options'], (old: { items: CustomPrintOption[]; available?: boolean } | undefined) => ({
+        items: [...(old?.items ?? []).filter(item => !(item.categoryGroup === created.categoryGroup && item.name.toLowerCase() === created.name.toLowerCase())), created],
+        available: true,
+      }));
+      await client.invalidateQueries({ queryKey: ['admin', 'print-options'] });
+      setDraft(current => (current ? { ...current, print: created.name } : current));
+      setCustomPrintMode(false);
+      setCustomPrintName('');
+      setCustomPrintError('');
+      notify(`Print type “${created.name}” added.`);
+    },
+    onError: failure => setCustomPrintError(errorMessage(failure)),
+  });
 
   const filtered = products.filter(product => `${product.name} ${product.category} ${product.id}`.toLowerCase().includes(query.toLowerCase()) && matchesMerchFilters(product, merchFilters) && (!lowOnly || lowAt === undefined || lowSizes(product).length > 0));
   const blankDraft = (): Draft => blankProductDraft(categories[0]?.id ?? '');
-  const startNew = () => { setShowForm(true); setSelectedId(''); setFormErrors([]); setDraft(blankDraft()); };
+  const startNew = () => { setShowForm(true); setSelectedId(''); setCustomPrintMode(false); setCustomPrintName(''); setCustomPrintError(''); setFormErrors([]); setDraft(blankDraft()); };
   const setStockMode = (mode: StockMessageMode) => setDraft(current => (current ? { ...current, stockMessageMode: mode, stockMessageNumber: mode === 'custom' ? current.stockMessageNumber : '' } : current));
   const patch = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(current => (current ? { ...current, [key]: value } : current));
+  const addCustomPrintType = () => {
+    if (createPrintOptionMutation.isPending) return;
+    const problem = validateCustomPrint(customPrintName, printOptions);
+    if (problem) { setCustomPrintError(problem); return; }
+    const normalized = normalizePrintValue(customPrintName);
+    if (!normalized) { setCustomPrintError('Enter a custom print name.'); return; }
+    setCustomPrintError('');
+    createPrintOptionMutation.mutate({ categoryGroup: printCategoryGroup, name: normalized });
+  };
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (!draft || saveMutation.isPending) return;
@@ -94,12 +144,16 @@ export function AdminProducts() {
       setFormErrors(['At least one payment method (Cash on Delivery or Online Payment) must be enabled.']);
       return;
     }
+    if (customPrintMode) {
+      setFormErrors(['Print: Save or cancel the new custom print type before saving the product.']);
+      return;
+    }
     // Inventory is written only when a size quantity was actually changed; the loaded snapshot travels with it for conflict detection.
     const original = draft.id && selected ? Object.fromEntries(selected.variants.map(variant => [variant.size, variant.stock])) : null;
     const stockPlan = planStockSave(original, draft.stock, SIZE_OPTIONS);
     const parsed = adminProductInputSchema.safeParse({
       name: draft.name, slug: (draft.slug || slugify(draft.name)).trim(), categoryId: draft.categoryId, price: draft.price, compareAt: draft.compareAt, color: draft.color, colorHex: draft.colorHex,
-      badge: draft.badge || null, images: draft.images, fit: draft.fit, material: draft.material, description: draft.description,
+      badge: draft.badge || null, images: draft.images, fit: draft.fit, material: draft.material, print: normalizePrintValue(draft.print), description: draft.description,
       bestSeller: draft.bestSeller, newArrival: draft.newArrival, luxe: draft.luxe, status: draft.status, stockMessage: draft.stockMessage, stockMessageMode: draft.stockMessageMode, stockMessageNumber: draft.stockMessageMode === 'custom' && draft.stockMessageNumber.trim() !== '' ? Number(draft.stockMessageNumber) : null,
       returnable: draft.returnable, exchangeable: draft.exchangeable, codEnabled: draft.codEnabled, onlinePaymentEnabled: draft.onlinePaymentEnabled,
       // Size guide: omitted unless the admin changed it; null only when they explicitly removed a saved guide. Independent of the stock fields below.
@@ -125,6 +179,64 @@ export function AdminProducts() {
           {draft && (selected || showForm) ? <form key={formNonce} onSubmit={save} className="admin-edit-form">
             <label>Product name<input required maxLength={200} value={draft.name} onChange={e => patch('name', e.target.value)} placeholder="Product name" /></label>
             <div className="admin-form-two"><label>URL slug<input value={draft.slug} onChange={e => patch('slug', e.target.value)} placeholder="auto-generated from the name" /></label><label>Category<select value={draft.categoryId} onChange={e => patch('categoryId', e.target.value)}>{categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}</select></label></div>
+            <div className="admin-form-two">
+              <label>Print
+                <select
+                  value={customPrintMode ? CUSTOM_PRINT_VALUE : draft.print}
+                  onChange={e => {
+                    const value = e.target.value;
+                    if (value === CUSTOM_PRINT_VALUE) {
+                      setCustomPrintMode(true);
+                      setCustomPrintName('');
+                      setCustomPrintError('');
+                    } else {
+                      setCustomPrintMode(false);
+                      setCustomPrintName('');
+                      setCustomPrintError('');
+                      patch('print', value);
+                    }
+                  }}
+                >
+                  <option value="">None (not specified)</option>
+                  {printOptions.map(option => <option key={option} value={option}>{option}</option>)}
+                  {draft.print && !printOptions.some(option => option.toLowerCase() === draft.print.toLowerCase()) && !customPrintMode && (
+                    <option value={draft.print}>{draft.print} (saved)</option>
+                  )}
+                  <option value={CUSTOM_PRINT_VALUE}>Add Custom Print Type</option>
+                </select>
+              </label>
+              {customPrintMode && (
+                <div>
+                  <label>New custom print type
+                    <input
+                      maxLength={PRINT_MAX_LENGTH}
+                      value={customPrintName}
+                      onChange={e => { setCustomPrintName(e.target.value); setCustomPrintError(''); }}
+                      placeholder="e.g. Vintage Wash, Varsity Crest"
+                    />
+                  </label>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                    <button
+                      type="button"
+                      className="admin-primary-btn"
+                      onClick={addCustomPrintType}
+                      disabled={createPrintOptionMutation.isPending}
+                    >
+                      {createPrintOptionMutation.isPending ? 'Saving…' : 'Save print type'}
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-danger-quiet"
+                      onClick={() => { setCustomPrintMode(false); setCustomPrintName(''); setCustomPrintError(''); }}
+                      disabled={createPrintOptionMutation.isPending}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {customPrintError && <p className="admin-field-note" role="alert" style={{ color: '#b42318', marginTop: '6px' }}>{customPrintError}</p>}
+                </div>
+              )}
+            </div>
             <div className="admin-form-three"><label>Price (₹)<NumberInput min="0" step="1" value={draft.price} onChange={e => patch('price', Number(e.target.value))} /></label><label>Compare-at (₹)<NumberInput min="0" step="1" value={draft.compareAt} onChange={e => patch('compareAt', Number(e.target.value))} /></label><label>Status<select value={draft.status} onChange={e => patch('status', e.target.value as Draft['status'])}><option value="active">Active (visible)</option><option value="draft">Draft (hidden)</option></select></label></div>
             <fieldset className="admin-feature-flags"><legend>Merchandising</legend>{[{ key: 'bestSeller', label: 'Best seller' }, { key: 'newArrival', label: 'New arrival' }, { key: 'luxe', label: 'Luxe collection' }].map(item => <label key={item.key}><input type="checkbox" checked={Boolean(draft[item.key as 'bestSeller'])} onChange={e => patch(item.key as 'bestSeller', e.target.checked)} />{item.label}</label>)}</fieldset>
             <fieldset className="admin-feature-flags admin-size-stock"><legend>Real stock by size (leave blank if the size is not offered)</legend>{SIZE_OPTIONS.map(size => <label key={size}>{size}<NumberInput min="0" step="1" value={draft.stock[size]} onChange={e => patch('stock', { ...draft.stock, [size]: e.target.value })} aria-label={`Stock for size ${size}`} /></label>)}</fieldset>

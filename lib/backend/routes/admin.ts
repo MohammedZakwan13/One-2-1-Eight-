@@ -7,9 +7,10 @@ import { slugify } from '@/lib/format';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  adminCategoryCreateSchema, adminCategoryUpdateSchema, luxeFeatureSchema, adminLoginRequestSchema, adminPageInputSchema, adminProductInputSchema, bulkFlagRequestSchema,
+  adminCategoryCreateSchema, adminCategoryUpdateSchema, createCustomPrintOptionSchema, luxeFeatureSchema, adminLoginRequestSchema, adminPageInputSchema, adminProductInputSchema, bulkFlagRequestSchema,
   storeSettingsSchema, updateLeadStatusSchema, updateOrderStatusSchema, updateReturnSchema, updateReviewStatusSchema,
 } from '@/lib/api/schemas';
+import { CATEGORY_PRINT_OPTIONS, normalizePrintValue, validateCustomPrint } from '@/lib/product-print';
 import { ADMIN_SESSION_SECONDS, requireAdmin } from '@/lib/backend/auth';
 import {
   HttpError, MEDIA_BUCKET, authClient, csv, db, imageUrl, isStoragePath, isUnique, isUuid, json, must, newToken, pageParams, rateLimit, removeStorageObjects, route, sha256,
@@ -131,6 +132,10 @@ async function saveProduct(input: z.infer<typeof adminProductInputSchema>, admin
     // A save without stock relies on the migration-0008 save_product (it skips the variant loop). The previous function would deactivate every size, so refuse instead.
     const probe = await db().from('products').select('stock_message_mode').limit(1);
     if (probe.error) throw new HttpError(503, 'migration_required', 'Saving products now requires database migration 0008. Ask the developer to apply it.');
+  }
+  if (input.print && input.print.trim()) {
+    const probe = await db().from('products').select('print').limit(1);
+    if (probe.error) throw new HttpError(503, 'migration_required', 'Saving product prints requires database migration 0015. Please apply supabase/migrations/0015_product_print.sql.');
   }
   const oldImages: string[] = id ? ((await db().from('products').select('images').eq('id', id).maybeSingle()).data?.images ?? []) : [];
   // Omitted images on an update keep the stored ones; an explicit empty array removes them all.
@@ -264,6 +269,79 @@ route('DELETE', '/admin/categories/:id', async ctx => {
   if (error) throw new HttpError(500, 'server_error', 'Something went wrong.');
   await removeIfUnreferenced([category.image]);
   return null;
+});
+
+// ───────────── print options ─────────────
+
+const isPrintOptionsTableMissing = (error: { code?: string; message?: string } | null | undefined) =>
+  Boolean(error && (error.code === '42P01' || error.code === 'PGRST205' || /product_print_options/.test(error.message ?? '') && /does not exist|not find/i.test(error.message ?? '')));
+
+route('GET', '/admin/print-options', async ctx => {
+  await requireAdmin(ctx, 'catalog');
+  const { data, error } = await db().from('product_print_options').select('id, category_group, name, created_at').order('created_at', { ascending: true });
+  if (error) {
+    if (isPrintOptionsTableMissing(error)) return { items: [], available: false };
+    console.error('[backend] list print options', error.message);
+    throw new HttpError(500, 'server_error', 'Failed to load custom print options.');
+  }
+  return {
+    items: (data ?? []).map(row => ({
+      id: row.id,
+      categoryGroup: row.category_group,
+      name: row.name,
+      createdAt: row.created_at,
+    })),
+    available: true,
+  };
+});
+
+route('POST', '/admin/print-options', async ctx => {
+  await requireAdmin(ctx, 'catalog');
+  const body = await ctx.body(createCustomPrintOptionSchema);
+  const normalized = normalizePrintValue(body.name);
+  if (!normalized) {
+    throw new HttpError(422, 'validation_failed', 'Enter a custom print name.', { name: ['Required'] });
+  }
+  const standardOptions = CATEGORY_PRINT_OPTIONS[body.categoryGroup];
+  const standardProblem = validateCustomPrint(normalized, standardOptions);
+  if (standardProblem) {
+    throw new HttpError(422, 'validation_failed', standardProblem, { name: [standardProblem] });
+  }
+
+  const existing = await db().from('product_print_options').select('name').eq('category_group', body.categoryGroup);
+  if (existing.error) {
+    if (isPrintOptionsTableMissing(existing.error)) {
+      throw new HttpError(503, 'migration_required', 'Custom print types require database migration 0016. Please apply supabase/migrations/0016_custom_print_options.sql.');
+    }
+    console.error('[backend] check print options', existing.error.message);
+    throw new HttpError(500, 'server_error', 'Failed to save custom print type.');
+  }
+  const duplicate = (existing.data ?? []).find(row => row.name.trim().toLowerCase() === normalized.toLowerCase());
+  if (duplicate) {
+    throw new HttpError(409, 'duplicate_print_option', `"${duplicate.name}" already exists for this category.`);
+  }
+
+  const { data, error } = await db()
+    .from('product_print_options')
+    .insert({ category_group: body.categoryGroup, name: normalized })
+    .select('id, category_group, name, created_at')
+    .single();
+  if (error) {
+    if (isPrintOptionsTableMissing(error)) {
+      throw new HttpError(503, 'migration_required', 'Custom print types require database migration 0016. Please apply supabase/migrations/0016_custom_print_options.sql.');
+    }
+    if (error.code === '23505') {
+      throw new HttpError(409, 'duplicate_print_option', `"${normalized}" already exists for this category.`);
+    }
+    console.error('[backend] create print option', error.message);
+    throw new HttpError(500, 'server_error', 'Failed to save custom print type.');
+  }
+  return json({
+    id: data.id,
+    categoryGroup: data.category_group,
+    name: data.name,
+    createdAt: data.created_at,
+  }, 201);
 });
 
 // ───────────── orders ─────────────

@@ -95,7 +95,7 @@ export async function toProducts(rows: Row[], settings: Row): Promise<Product[]>
     return {
       id: r.id, slug: r.slug, name: r.name, category: r.categories.name, categorySlug: r.categories.slug, price: Number(r.price), compareAt: Number(r.compare_at),
       color: r.color, colorHex: r.color_hex, rating: stat ? Math.round((stat.sum / stat.count) * 10) / 10 : 0, reviewCount: stat?.count ?? 0, badge: r.badge,
-      images: (r.images as string[]).map(imageUrl), fit: r.fit, material: r.material, description: r.description, bestSeller: r.best_seller, newArrival: r.new_arrival, luxe: r.luxe,
+      images: (r.images as string[]).map(imageUrl), fit: r.fit, material: r.material, print: typeof r.print === 'string' && r.print.trim() ? r.print.trim() : null, description: r.description, bestSeller: r.best_seller, newArrival: r.new_arrival, luxe: r.luxe,
       stockMessage: mode === 'none' ? null : (r.stock_message ?? null),
       stockMessageMode: mode,
       stockMessageNumber: mode === 'custom' ? (r.stock_message_number ?? null) : null,

@@ -24,7 +24,7 @@ export const SIZE_OPTIONS = ['S', 'M', 'L', 'XL', 'XXL'] as const;
 export type AdminProductDraft = {
   id?: string; name: string; slug: string; categoryId: string; price: number; compareAt: number; color: string; colorHex: string; badge: string;
   images: string[]; stockMessage: string; stockMessageMode: StockMessageMode; stockMessageNumber: string; stockMessageReview: boolean; returnable: boolean; exchangeable: boolean; codEnabled: boolean; onlinePaymentEnabled: boolean;
-  fit: string; material: string; description: string; bestSeller: boolean; newArrival: boolean; luxe: boolean;
+  fit: string; material: string; print: string; description: string; bestSeller: boolean; newArrival: boolean; luxe: boolean;
   status: 'active' | 'draft'; stock: Record<string, string>;
   /** Size guide editor state. Customer-facing measurements only; independent of `stock` and the variants. Sent to the server only when `sizeGuideDirty` / `sizeGuideRemoved`. */
   sizeGuide: SizeGuide | null; sizeGuideDirty: boolean; sizeGuideRemoved: boolean;
@@ -38,7 +38,7 @@ export const adminProductToDraft = (product: AdminProduct): AdminProductDraft =>
   exchangeable: product.exchangeable === false ? false : true,
   codEnabled: product.codEnabled === false ? false : true,
   onlinePaymentEnabled: product.onlinePaymentEnabled === false ? false : true,
-  fit: product.fit, material: product.material, description: product.description,
+  fit: product.fit, material: product.material, print: product.print ?? '', description: product.description,
   bestSeller: product.bestSeller, newArrival: product.newArrival, luxe: product.luxe, status: product.status,
   stock: Object.fromEntries(SIZE_OPTIONS.map(size => [size, String(product.variants.find(variant => variant.size === size)?.stock ?? '')])),
   sizeGuide: product.sizeGuide ?? null, sizeGuideDirty: false, sizeGuideRemoved: false,

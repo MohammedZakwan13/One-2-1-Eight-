@@ -83,6 +83,7 @@ describe('frontend repositories ⇄ OpenAPI', () => {
       api.admin.auth.login('a@b.co', 'x'), api.admin.auth.verifyMfa('123456'), api.admin.auth.logout(), api.admin.auth.me(), api.admin.dashboard(),
       api.admin.products.list(), api.admin.products.create(product), api.admin.products.update('p1', product), api.admin.products.remove('p1'), api.admin.products.bulkFlag('luxe', false),
       api.admin.categories.list(), api.admin.categories.create({ name: 'n', image: '/a', active: true }), api.admin.categories.remove('c1'), api.admin.categories.update('c1', { name: 'n', image: '/a', active: true }),
+      api.admin.printOptions.list(), api.admin.printOptions.create({ categoryGroup: 'tshirt', name: 'Vintage Wash' }),
       api.admin.orders.list(), api.admin.orders.updateStatus('o1', { status: 'shipped' }), api.admin.orders.listReturns(), api.admin.orders.updateReturn('r1', { status: 'approved' }),
       api.orders.cancel('o1', 'changed my mind', 'tok'), api.orders.requestReturn('o1', { reason: 'does not fit', items: [{ orderItemId: 'i1', quantity: 1 }] }, 'tok'), api.admin.reviews.list(), api.admin.reviews.updateStatus('r1', 'hidden'),
       api.admin.leads.list(), api.admin.leads.updateStatus('l1', 'closed'), api.admin.content.get(), api.admin.content.updateSettings(settings),
