@@ -36,7 +36,8 @@ describe('the storefront uses the label for display only', () => {
     const page = read('components/storefront/pages/product-detail-page.tsx');
     expect(page).toContain('<strong>{colourLabel(product.color)}</strong>');
     expect(page).toContain('style={{ background: product.colorHex }} aria-label={colourLabel(product.color)}');
-    expect(page).toContain('<span>{colourLabel(product.color)}</span>');
+    expect(page).not.toContain('<span>{colourLabel(product.color)}</span>');
+    expect(page.match(/\{colourLabel\(product\.color\)\}/g)?.length).toBe(2); // once for visible label, once for swatch aria-label
     expect(read('components/storefront/product-card.tsx')).toContain('<span>{colourLabel(product.color)}</span>');
     expect(read('components/storefront/pages/bag-page.tsx')).toContain('{colourLabel(product.color)}');
     const collection = read('components/storefront/pages/collection-page.tsx');

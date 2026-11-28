@@ -537,6 +537,63 @@ paths:
       responses:
         '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Category' } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /admin/print-options:
+    get:
+      tags: [Admin]
+      operationId: adminListPrintOptions
+      summary: List persistent custom print types
+      security: [{ adminSession: [] }]
+      responses:
+        '200':
+          description: Custom print options by category group
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, categoryGroup, name, createdAt]
+                      properties:
+                        id: { type: string }
+                        categoryGroup: { type: string }
+                        name: { type: string }
+                        createdAt: { type: string }
+                  available: { type: boolean }
+    post:
+      tags: [Admin]
+      operationId: adminCreatePrintOption
+      summary: Create a persistent custom print type for a category group
+      security: [{ adminSession: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [categoryGroup, name]
+              properties:
+                categoryGroup: { type: string }
+                name: { type: string, minLength: 1, maxLength: 60 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, categoryGroup, name, createdAt]
+                properties:
+                  id: { type: string }
+                  categoryGroup: { type: string }
+                  name: { type: string }
+                  createdAt: { type: string }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /admin/orders:
     get:
       tags: [Admin]
@@ -1032,6 +1089,7 @@ components:
         images: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/SafeUrl' } }
         fit: { type: string }
         material: { type: string }
+        print: { type: [string, 'null'], maxLength: 60 }
         description: "{ type: string }"
         bestSeller: { type: boolean }
         newArrival: { type: boolean }
@@ -1482,6 +1540,7 @@ components:
         images: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/SafeUrl' }, description: Optional. Omitted on an update keeps the current images; an explicit empty array removes them all. }
         fit: { type: string }
         material: { type: string }
+        print: { type: [string, 'null'], maxLength: 60 }
         description: "{ type: string }"
         bestSeller: { type: boolean }
         newArrival: { type: boolean }

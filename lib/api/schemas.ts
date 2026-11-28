@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRINT_CATEGORY_GROUPS, PRINT_MAX_LENGTH } from '@/lib/product-print';
 import { sizeGuideSchema } from '@/lib/size-guide';
 import { parseTrackingUrl } from '@/lib/tracking-url';
 import { stockTextError } from '@/lib/inventory';
@@ -70,6 +71,7 @@ export const productSchema = z.object({
   images: z.array(safeUrl).max(12),
   fit: z.string().max(120),
   material: z.string().max(160),
+  print: z.string().trim().max(PRINT_MAX_LENGTH).nullish(),
   description: z.string().max(5000),
   bestSeller: z.boolean(),
   newArrival: z.boolean(),
@@ -473,6 +475,7 @@ export const adminProductInputSchema = z.object({
   images: z.array(safeUrl).max(12).optional(),
   fit: z.string().trim().max(120),
   material: z.string().trim().max(160),
+  print: z.string().trim().max(PRINT_MAX_LENGTH).nullish(),
   description: z.string().trim().max(5000),
   bestSeller: z.boolean(),
   newArrival: z.boolean(),
@@ -505,6 +508,24 @@ export const adminProductInputSchema = z.object({
   }
 });
 export type AdminProductInput = z.infer<typeof adminProductInputSchema>;
+
+export const printCategoryGroupSchema = z.enum(PRINT_CATEGORY_GROUPS);
+export const customPrintOptionSchema = z.object({
+  id: id,
+  categoryGroup: printCategoryGroupSchema,
+  name: z.string(),
+  createdAt: z.string(),
+});
+export const customPrintOptionListSchema = z.object({
+  items: z.array(customPrintOptionSchema),
+  available: z.boolean().optional(),
+});
+export const createCustomPrintOptionSchema = z.object({
+  categoryGroup: printCategoryGroupSchema,
+  name: z.string().trim().min(1, 'Enter a custom print name.').max(PRINT_MAX_LENGTH),
+});
+export type CustomPrintOption = z.infer<typeof customPrintOptionSchema>;
+export type CreateCustomPrintOption = z.infer<typeof createCustomPrintOptionSchema>;
 
 export const adminOrderListSchema = paginated(orderSchema);
 export const cancelOrderRequestSchema = z.object({ reason: z.string().trim().min(3).max(300) });

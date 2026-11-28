@@ -6,8 +6,9 @@ import {
   adminCategoriesSchema, adminContentSchema, adminLuxeFeatureSchema, luxeFeatureSchema, type LuxeFeature, type HeroVideoMode, adminLeadListSchema, adminLeadSchema, adminLoginResponseSchema, adminMeSchema,
   adminOrderListSchema, adminPageListSchema, adminPageSchema, adminProductListSchema, adminProductSchema, adminReviewListSchema, adminReviewSchema,
   apiErrorBodySchema, dashboardSummarySchema, heroSlideSchema, orderSchema, storeSettingsSchema, categorySchema, uploadResponseSchema,
-  type AdminProductInput, type StoreSettings, type UpdateOrderStatus,
+  type AdminProductInput, type CreateCustomPrintOption, type StoreSettings, type UpdateOrderStatus,
   returnListSchema, returnSchema, type UpdateReturn, heroVideoUploadResultSchema, heroVideoAcceptedSchema, heroVideoSessionSchema, heroVideoJobSchema, adminHeroOrderResultSchema, type HeroSlideInput,
+  customPrintOptionListSchema, customPrintOptionSchema,
 } from '@/lib/api/schemas';
 
 const ADMIN_PAGE = { page: 1, pageSize: 200 };
@@ -119,6 +120,10 @@ export const adminRepository = (call: Caller) => ({
     create: (input: { name: string; slug?: string; image: string; active: boolean }) => call('/admin/categories', categorySchema, { method: 'POST', body: input }),
     remove: (id: string) => call(`/admin/categories/${encodeURIComponent(id)}`, null, { method: 'DELETE' }),
     update: (id: string, input: { name: string; image: string; active: boolean }) => call(`/admin/categories/${encodeURIComponent(id)}`, categorySchema, { method: 'PUT', body: input }),
+  },
+  printOptions: {
+    list: () => call('/admin/print-options', customPrintOptionListSchema),
+    create: (input: CreateCustomPrintOption) => call('/admin/print-options', customPrintOptionSchema, { method: 'POST', body: input }),
   },
   orders: {
     list: (params?: ListParams) => call('/admin/orders', adminOrderListSchema, { query: paged(params) }),
